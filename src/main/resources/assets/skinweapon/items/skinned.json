@@ -1,0 +1,7 @@
+{
+  "model": {
+    "type": "minecraft:special",
+    "base": "skinweapon:item/weapon_base",
+    "model": { "type": "skinweapon:pixel_skin" }
+  }
+}
