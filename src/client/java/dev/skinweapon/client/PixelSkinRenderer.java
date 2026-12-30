@@ -33,7 +33,8 @@ final class PixelSkinRenderer implements SpecialModelRenderer<WeaponSkin> {
 
     @Override
     public WeaponSkin extractArgument(ItemStack stack) {
-        return stack.getOrDefault(SkinWeaponMod.SKIN, FALLBACK);
+        WeaponSkin skin = SkinStore.find(stack);
+        return skin != null ? skin : FALLBACK;
     }
 
     @Override

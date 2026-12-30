@@ -3,15 +3,19 @@
   "id": "skinweapon",
   "version": "${version}",
   "name": "Skin Weapon",
-  "environment": "*",
+  "environment": "client",
   "entrypoints": {
-    "main": ["dev.skinweapon.SkinWeaponMod"],
-    "client": ["dev.skinweapon.client.SkinWeaponClient"]
+    "client": [
+      "dev.skinweapon.client.SkinWeaponClient"
+    ]
   },
   "depends": {
     "fabricloader": ">=0.19.3",
     "minecraft": "~26.2",
     "java": ">=25",
     "fabric-api": "*"
-  }
+  },
+  "mixins": [
+    "skinweapon.mixins.json"
+  ]
 }

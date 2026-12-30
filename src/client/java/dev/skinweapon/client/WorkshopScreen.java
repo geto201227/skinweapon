@@ -2,12 +2,8 @@ package dev.skinweapon.client;
 
 import java.util.Locale;
 
-import dev.skinweapon.Payloads;
 import dev.skinweapon.Presets;
-import dev.skinweapon.SkinWeaponMod;
-import dev.skinweapon.WeaponBase;
 import dev.skinweapon.WeaponSkin;
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
@@ -29,9 +25,6 @@ final class WorkshopScreen extends Screen {
     private static final Canvas canvas = new Canvas();
     private static boolean workshop;
     private static int preset, template;
-    private static WeaponBase base = WeaponBase.SWORD;
-    private static String weaponName = "";
-    private static float damage = 7, speed = 1.6f;
 
     private EditBox hexBox;
     private boolean painting;
@@ -61,8 +54,9 @@ final class WorkshopScreen extends Screen {
                 rebuildWidgets();
             });
         }
-        button(left + 190, top + 120, 120, "Получить", () -> sendPreset(false));
-        button(left + 190, top + 142, 120, "Применить в руке", () -> sendPreset(true));
+        button(left + 190, top + 120, 120, "Только этот", () -> apply(presetSkin(), false));
+        button(left + 190, top + 142, 120, "Весь такой тип", () -> apply(presetSkin(), true));
+        button(left + 190, top + 164, 120, "Вернуть обычный", this::reset);
     }
 
     private void initWorkshop() {
@@ -84,7 +78,6 @@ final class WorkshopScreen extends Screen {
         });
         button(x, y + 36, 74, "Заготовка", () -> {
             canvas.load(Presets.create(template));
-            base = Presets.BASES[template];
             template = (template + 1) % Presets.NAMES.length;
             rebuildWidgets();
         });
@@ -104,29 +97,9 @@ final class WorkshopScreen extends Screen {
         });
         addRenderableWidget(hexBox);
 
-        EditBox nameBox = new EditBox(font, rx, top + 112, 76, 16, Component.literal("Название"));
-        nameBox.setMaxLength(32);
-        nameBox.setHint(Component.literal("Название"));
-        nameBox.setValue(weaponName);
-        nameBox.setResponder(value -> weaponName = value);
-        addRenderableWidget(nameBox);
-
-        button(rx, top + 132, 76, "Тип: " + base.title, () -> {
-            base = WeaponBase.values()[(base.ordinal() + 1) % WeaponBase.values().length];
-            rebuildWidgets();
-        });
-        if (base == WeaponBase.CUSTOM) {
-            button(rx, top + 150, 76, "Урон: " + (int) damage, () -> {
-                damage = damage >= 20 ? 1 : damage + 1;
-                rebuildWidgets();
-            });
-            button(rx, top + 168, 76, String.format(Locale.ROOT, "Скор.: %.1f", speed), () -> {
-                speed = speed >= 3.95f ? 0.6f : speed + 0.2f;
-                rebuildWidgets();
-            });
-        }
-        button(left + 44, top + 190, 130, "Создать и выдать", () -> sendCanvas(false));
-        button(left + 178, top + 190, 130, "Применить в руке", () -> sendCanvas(true));
+        button(rx, top + 132, 76, "Сбросить", this::reset);
+        button(left + 44, top + 190, 130, "Только этот", () -> sendCanvas(false));
+        button(left + 178, top + 190, 130, "Весь такой тип", () -> sendCanvas(true));
     }
 
     private void button(int x, int y, int w, String text, Runnable action) {
@@ -138,31 +111,44 @@ final class WorkshopScreen extends Screen {
         rebuildWidgets();
     }
 
-    private void sendPreset(boolean toHand) {
-        send(Presets.NAMES[preset], Presets.BASES[preset], WeaponSkin.of(Presets.create(preset)), toHand);
+    private WeaponSkin presetSkin() {
+        return WeaponSkin.of(Presets.create(preset));
     }
 
-    private void sendCanvas(boolean toHand) {
-        boolean empty = true;
-        for (int pixel : canvas.pixels) if (pixel != 0) { empty = false; break; }
-        if (empty) {
-            if (minecraft.player != null) {
-                minecraft.player.sendOverlayMessage(Component.literal("Холст пуст"));
+    private void sendCanvas(boolean group) {
+        for (int pixel : canvas.pixels) {
+            if (pixel != 0) {
+                apply(WeaponSkin.of(canvas.pixels), group);
+                return;
             }
+        }
+        message("Холст пуст");
+    }
+
+    private void apply(WeaponSkin skin, boolean group) {
+        if (minecraft.player == null) return;
+        ItemStack held = minecraft.player.getMainHandItem();
+        String key = SkinStore.groupKey(held);
+        if (key == null) {
+            message("Возьмите оружие в основную руку");
             return;
         }
-        send(weaponName, base, WeaponSkin.of(canvas.pixels), toHand);
+        if (!group) key = SkinStore.itemKey(held);
+        else SkinStore.remove(held);
+        SkinStore.put(key, skin);
+        message("Скин применён");
+        onClose();
     }
 
-    private void send(String name, WeaponBase type, WeaponSkin skin, boolean toHand) {
-        if (!ClientPlayNetworking.canSend(Payloads.Create.TYPE)) {
-            if (minecraft.player != null) {
-                minecraft.player.sendOverlayMessage(Component.literal("На сервере нет мода Skin Weapon"));
-            }
-        } else {
-            ClientPlayNetworking.send(new Payloads.Create(name, type.ordinal(), damage, speed, skin.bytes(), toHand));
-        }
+    private void reset() {
+        if (minecraft.player == null) return;
+        SkinStore.remove(minecraft.player.getMainHandItem());
+        message("Обычный вид возвращён");
         onClose();
+    }
+
+    private void message(String text) {
+        if (minecraft.player != null) minecraft.player.sendOverlayMessage(Component.literal(text));
     }
 
     @Override
@@ -197,11 +183,12 @@ final class WorkshopScreen extends Screen {
     /** Превью тем же рендерером, что и в мире. */
     private void preview(GuiGraphicsExtractor graphics, WeaponSkin skin, int x, int y, int scale) {
         ItemStack stack = new ItemStack(Items.IRON_SWORD);
-        SkinWeaponMod.decorate(stack, skin, "");
+        SkinStore.preview = skin;
         graphics.pose().pushMatrix();
         graphics.pose().translate(x, y);
         graphics.pose().scale(scale, scale);
         graphics.item(stack, 0, 0);
+        SkinStore.preview = null;
         graphics.pose().popMatrix();
     }
 
